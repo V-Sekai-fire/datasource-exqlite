@@ -1424,6 +1424,22 @@ statement_type_destructor(ErlNifEnv* env, void* arg)
     statement->conn = NULL;
 }
 
+#ifdef EXQLITE_WEFT_FDB
+#include "weft_fdb_vfs.h"
+extern int sqlite3_vec_init(sqlite3*, char**, const sqlite3_api_routines*);
+// 0: weft_fdb VFS registered (not the default VFS). Nonzero: an FDB or SQLite error code.
+// -1000: built without WEFT_FDB. A failure here must not stop plain-file SQLite from loading.
+static int g_weft_rc = -1;
+#else
+static int g_weft_rc = -1000;
+#endif
+
+static ERL_NIF_TERM
+exqlite_weft_status(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[])
+{
+    return enif_make_int(env, g_weft_rc);
+}
+
 int
 on_load(ErlNifEnv* env, void** priv, ERL_NIF_TERM info)
 {
@@ -1509,6 +1525,17 @@ on_load(ErlNifEnv* env, void** priv, ERL_NIF_TERM info)
     if (!log_hook_mutex) {
         return -1;
     }
+
+#ifdef EXQLITE_WEFT_FDB
+    // sqlite-vec is a statically linked extension: every connection gets it, no load_extension.
+    sqlite3_auto_extension((void (*)(void))sqlite3_vec_init);
+    // weft_fdb is registered as a NON-default VFS. As the default, SQLite's temp and journal
+    // files would go through FDB (the old mvsqlite-style embed crashed that way).
+    g_weft_rc = weft_fdb_start(getenv("WEFT_FDB_CLUSTER_FILE"));
+    if (g_weft_rc == 0) {
+        g_weft_rc = weft_vfs_register(0);
+    }
+#endif
 
     return 0;
 }
@@ -2135,6 +2162,7 @@ static ErlNifFunc nif_funcs[] = {
   {"errmsg", 1, exqlite_errmsg},
   {"errstr", 1, exqlite_errstr},
   {"erlang_allocator_enabled", 0, exqlite_erlang_allocator_enabled},
+  {"weft_status", 0, exqlite_weft_status},
 };
 
 ERL_NIF_INIT(Elixir.Exqlite.Sqlite3NIF, nif_funcs, on_load, NULL, on_upgrade, on_unload)
