@@ -51,8 +51,80 @@ defmodule Exqlite.Sqlite3 do
   @spec open(String.t(), [open_opt()]) :: {:ok, db()} | {:error, reason()}
   def open(path, opts \\ []) do
     mode = opts[:mode] || [:readwrite, :create]
-    Sqlite3NIF.open(path, flags_from_mode(mode))
+
+    if weft_fdb_path?(path) do
+      open_weft_fdb(path, mode)
+    else
+      Sqlite3NIF.open(path, flags_from_mode(mode))
+    end
   end
+
+  # The weft_fdb VFS only works as designed with journal_mode=MEMORY and locking_mode=EXCLUSIVE.
+  # Without them SQLite creates and deletes a journal file inside FoundationDB on every
+  # transaction (measured: 8-11x slower). Writers get both pragmas set and verified here;
+  # a connection that cannot have them is refused. Read-only handles keep NORMAL locking
+  # so they see other processes' commits, and need neither.
+  defp weft_fdb_path?(path), do: is_binary(path) and String.contains?(path, "vfs=weft_fdb")
+
+  defp open_weft_fdb(path, mode) do
+    cond do
+      Sqlite3NIF.weft_status() != 0 ->
+        {:error, {:weft_fdb_unavailable, Sqlite3NIF.weft_status()}}
+
+      String.contains?(path, "mode=ro") or mode == :readonly ->
+        Sqlite3NIF.open(path, flags_from_mode(mode))
+
+      true ->
+        with {:ok, conn} <- Sqlite3NIF.open(path, flags_from_mode(mode)),
+             :ok <- set_pragma(conn, "journal_mode", "memory"),
+             :ok <- set_pragma(conn, "locking_mode", "exclusive"),
+             :ok <- verify_weft_fdb_pragmas(conn) do
+          {:ok, conn}
+        else
+          {:error, _} = error -> error
+        end
+    end
+  end
+
+  @doc """
+  Checks that an open writer connection to a weft_fdb database has `journal_mode=memory` and
+  `locking_mode=exclusive`. Returns `:ok` or `{:error, {:weft_fdb_pragma, name, value}}`.
+  `open/2` calls this after setting the pragmas; it is public so a connection opened some other
+  way can be checked (and so the refusal path can be tested).
+  """
+  @spec verify_weft_fdb_pragmas(db()) :: :ok | {:error, term()}
+  def verify_weft_fdb_pragmas(conn) do
+    Enum.reduce_while([{"journal_mode", "memory"}, {"locking_mode", "exclusive"}], :ok, fn {name, want}, _ ->
+      case read_pragma(conn, name) do
+        {:ok, got} ->
+          if String.downcase(to_string(got)) == want,
+            do: {:cont, :ok},
+            else: {:halt, {:error, {:weft_fdb_pragma, name, got}}}
+
+        other ->
+          {:halt, {:error, {:weft_fdb_pragma_failed, name, other}}}
+      end
+    end)
+  end
+
+  defp set_pragma(conn, name, want) do
+    # PRAGMA x=y returns the new value; the check happens in verify_weft_fdb_pragmas/1.
+    case read_pragma(conn, "#{name}=#{want}") do
+      {:ok, _} -> :ok
+      other -> {:error, {:weft_fdb_pragma_failed, name, other}}
+    end
+  end
+
+  defp read_pragma(conn, expr) do
+    with {:ok, stmt} <- Sqlite3NIF.prepare(conn, "PRAGMA #{expr}"),
+         {:row, [got]} <- Sqlite3NIF.step(conn, stmt) do
+      Sqlite3NIF.release(conn, stmt)
+      {:ok, got}
+    else
+      other -> other
+    end
+  end
+
 
   defp flags_from_mode(:nomutex) do
     raise ArgumentError,

@@ -125,6 +125,10 @@ defmodule Exqlite.Sqlite3NIF do
   @spec errstr(integer) :: String.t()
   def errstr(_rc), do: :erlang.nif_error(:not_loaded)
 
+  @doc "0 when the weft_fdb VFS is registered; -1000 when built without it; otherwise an error code."
+  @spec weft_status() :: integer()
+  def weft_status(), do: :erlang.nif_error(:not_loaded)
+
   @doc false
   @spec erlang_allocator_enabled() :: boolean()
   def erlang_allocator_enabled(), do: :erlang.nif_error(:not_loaded)

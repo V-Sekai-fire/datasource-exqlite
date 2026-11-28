@@ -35,6 +35,15 @@ else
 	endif
 endif
 
+# weft_fdb VFS (SQLite pages in FoundationDB) and sqlite-vec, built into the NIF.
+# Needs FDB_INCLUDE (dir holding foundationdb/fdb_c.h) and FDB_LIB (dir holding libfdb_c.so).
+ifneq ($(WEFT_FDB),)
+	SRC += c_src/weft/fdb_vfs.c c_src/vec/sqlite-vec.c
+	CFLAGS += -Ic_src/weft -Ic_src/vec -I"$(FDB_INCLUDE)" -I"$(FDB_INCLUDE)/foundationdb"
+	CFLAGS += -DEXQLITE_WEFT_FDB=1 -DFDB_API_VERSION=730 -DSQLITE_CORE=1 -DSQLITE_VEC_STATIC=1
+	LDFLAGS += -L"$(FDB_LIB)" -lfdb_c -Wl,-rpath,"$(FDB_LIB)" -lpthread
+endif
+
 ifneq ($(DEBUG),)
 	CFLAGS += -g
 else
@@ -142,6 +151,7 @@ endif
 
 $(BUILD)/%.o: c_src/%.c
 	@echo " CC $(notdir $@)"
+	@mkdir -p $(dir $@)
 	$(CC) -c $(ERL_CFLAGS) $(CFLAGS) -MMD -MP -o $@ $<
 
 # Include dependency files for automatic header tracking
