@@ -1,7 +1,7 @@
 # Third-party notices
 
 This repository is a fork of [exqlite](https://github.com/elixir-sqlite/exqlite) v0.41.0
-(MIT, Copyright (c) 2021 Matthew A. Johnston, see `LICENSE`). It adds the code below. Each
+(MIT, Copyright (c) 2021 Matthew A. Johnston, see `LICENSE`). It adds the code below. How to build and use the additions is in `FORK.md`; `README.md` is unchanged from upstream. Each
 component keeps its own licence; the full texts sit next to the sources.
 
 | Path | What | Licence | Source |
