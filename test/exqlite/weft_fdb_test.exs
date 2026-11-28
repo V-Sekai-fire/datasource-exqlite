@@ -7,13 +7,18 @@ defmodule Exqlite.WeftFdbTest do
 
   setup_all do
     case Exqlite.Sqlite3NIF.weft_status() do
-      0 -> :ok
-      rc -> raise "weft_fdb not available (weft_status=#{rc}); set WEFT_FDB_CLUSTER_FILE and build with WEFT_FDB=1"
+      0 ->
+        :ok
+
+      rc ->
+        raise "weft_fdb not available (weft_status=#{rc}); set WEFT_FDB_CLUSTER_FILE and build with WEFT_FDB=1"
     end
   end
 
   defp uri(name), do: "file:#{name}.v1?vfs=weft_fdb"
-  defp unique(prefix), do: "#{prefix}-#{System.unique_integer([:positive])}-#{System.os_time(:second)}"
+
+  defp unique(prefix),
+    do: "#{prefix}-#{System.unique_integer([:positive])}-#{System.os_time(:second)}"
 
   defp one(conn, sql) do
     {:ok, stmt} = Sqlite3.prepare(conn, sql)
@@ -52,9 +57,25 @@ defmodule Exqlite.WeftFdbTest do
     {:ok, conn} = Sqlite3.open(uri(unique("vec")))
     assert [version] = one(conn, "select vec_version()")
     assert String.starts_with?(version, "v0.1")
-    :ok = Sqlite3.execute(conn, "create virtual table v using vec0(id integer primary key, e float[3] distance_metric=cosine, chunk_size=64)")
-    :ok = Sqlite3.execute(conn, "insert into v(id,e) values (1,'[1,0,0]'),(2,'[0,1,0]'),(3,'[0.9,0.1,0]')")
-    {:ok, stmt} = Sqlite3.prepare(conn, "select id from v where e match '[1,0,0]' and k=2 order by distance")
+
+    :ok =
+      Sqlite3.execute(
+        conn,
+        "create virtual table v using vec0(id integer primary key, e float[3] distance_metric=cosine, chunk_size=64)"
+      )
+
+    :ok =
+      Sqlite3.execute(
+        conn,
+        "insert into v(id,e) values (1,'[1,0,0]'),(2,'[0,1,0]'),(3,'[0.9,0.1,0]')"
+      )
+
+    {:ok, stmt} =
+      Sqlite3.prepare(
+        conn,
+        "select id from v where e match '[1,0,0]' and k=2 order by distance"
+      )
+
     {:ok, rows} = Sqlite3.fetch_all(conn, stmt)
     assert rows == [[1], [3]]
     Sqlite3.close(conn)
@@ -62,8 +83,16 @@ defmodule Exqlite.WeftFdbTest do
 
   test "FTS5 trigram works over the VFS" do
     {:ok, conn} = Sqlite3.open(uri(unique("fts")))
-    :ok = Sqlite3.execute(conn, "create virtual table f using fts5(name, tokenize='trigram')")
-    :ok = Sqlite3.execute(conn, "insert into f values('RTX_4090'),('Assets:Desk:Tower')")
+
+    :ok =
+      Sqlite3.execute(
+        conn,
+        "create virtual table f using fts5(name, tokenize='trigram')"
+      )
+
+    :ok =
+      Sqlite3.execute(conn, "insert into f values('RTX_4090'),('Assets:Desk:Tower')")
+
     assert ["Assets:Desk:Tower"] = one(conn, "select name from f where f match 'wer'")
     Sqlite3.close(conn)
   end
@@ -104,8 +133,19 @@ defmodule Exqlite.WeftFdbTest do
 
   test "the pragma check refuses a writer connection that skipped the guard" do
     # opened through the raw NIF: journal_mode is SQLite's default (delete), not memory
-    {:ok, raw} = Exqlite.Sqlite3NIF.open(uri(unique("noguard")), Exqlite.Flags.put_file_open_flags([:sqlite_open_readwrite, :sqlite_open_create, :sqlite_open_uri]))
-    assert {:error, {:weft_fdb_pragma, "journal_mode", _}} = Sqlite3.verify_weft_fdb_pragmas(raw)
+    {:ok, raw} =
+      Exqlite.Sqlite3NIF.open(
+        uri(unique("noguard")),
+        Exqlite.Flags.put_file_open_flags([
+          :sqlite_open_readwrite,
+          :sqlite_open_create,
+          :sqlite_open_uri
+        ])
+      )
+
+    assert {:error, {:weft_fdb_pragma, "journal_mode", _}} =
+             Sqlite3.verify_weft_fdb_pragmas(raw)
+
     Sqlite3.close(raw)
     # and the guarded open passes the same check
     {:ok, ok} = Sqlite3.open(uri(unique("guard")))
@@ -119,9 +159,15 @@ defmodule Exqlite.WeftFdbTest do
     {:ok, c} = Sqlite3.open(path)
     :ok = Sqlite3.execute(c, "pragma temp_store=file")
     :ok = Sqlite3.execute(c, "create table t(i integer primary key, v text)")
-    :ok = Sqlite3.execute(c, "with recursive n(i) as (select 1 union all select i+1 from n where i<20000) insert into t select i, hex(randomblob(32)) from n")
+
+    :ok =
+      Sqlite3.execute(
+        c,
+        "with recursive n(i) as (select 1 union all select i+1 from n where i<20000) insert into t select i, hex(randomblob(32)) from n"
+      )
+
     :ok = Sqlite3.execute(c, "create temp table s as select * from t order by v")
-    assert [20000] = one(c, "select count(*) from s")
+    assert [20_000] = one(c, "select count(*) from s")
     Sqlite3.close(c)
     File.rm(path)
   end

@@ -64,7 +64,8 @@ defmodule Exqlite.Sqlite3 do
   # transaction (measured: 8-11x slower). Writers get both pragmas set and verified here;
   # a connection that cannot have them is refused. Read-only handles keep NORMAL locking
   # so they see other processes' commits, and need neither.
-  defp weft_fdb_path?(path), do: is_binary(path) and String.contains?(path, "vfs=weft_fdb")
+  defp weft_fdb_path?(path),
+    do: is_binary(path) and String.contains?(path, "vfs=weft_fdb")
 
   defp open_weft_fdb(path, mode) do
     cond do
@@ -94,17 +95,24 @@ defmodule Exqlite.Sqlite3 do
   """
   @spec verify_weft_fdb_pragmas(db()) :: :ok | {:error, term()}
   def verify_weft_fdb_pragmas(conn) do
-    Enum.reduce_while([{"journal_mode", "memory"}, {"locking_mode", "exclusive"}], :ok, fn {name, want}, _ ->
-      case read_pragma(conn, name) do
-        {:ok, got} ->
-          if String.downcase(to_string(got)) == want,
-            do: {:cont, :ok},
-            else: {:halt, {:error, {:weft_fdb_pragma, name, got}}}
+    # The first pragma that is not as required decides; none means :ok.
+    Enum.find_value(
+      [{"journal_mode", "memory"}, {"locking_mode", "exclusive"}],
+      :ok,
+      &check_pragma(conn, &1)
+    )
+  end
 
-        other ->
-          {:halt, {:error, {:weft_fdb_pragma_failed, name, other}}}
-      end
-    end)
+  defp check_pragma(conn, {name, want}) do
+    case read_pragma(conn, name) do
+      {:ok, got} ->
+        if String.downcase(to_string(got)) == want,
+          do: nil,
+          else: {:error, {:weft_fdb_pragma, name, got}}
+
+      other ->
+        {:error, {:weft_fdb_pragma_failed, name, other}}
+    end
   end
 
   defp set_pragma(conn, name, want) do
@@ -124,7 +132,6 @@ defmodule Exqlite.Sqlite3 do
       other -> other
     end
   end
-
 
   defp flags_from_mode(:nomutex) do
     raise ArgumentError,

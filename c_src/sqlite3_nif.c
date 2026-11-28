@@ -1425,7 +1425,7 @@ statement_type_destructor(ErlNifEnv* env, void* arg)
 }
 
 #ifdef EXQLITE_WEFT_FDB
-#include "weft_fdb_vfs.h"
+    #include "weft_fdb_vfs.h"
 extern int sqlite3_vec_init(sqlite3*, char**, const sqlite3_api_routines*);
 // 0: weft_fdb VFS registered (not the default VFS). Nonzero: an FDB or SQLite error code.
 // -1000: built without WEFT_FDB. A failure here must not stop plain-file SQLite from loading.

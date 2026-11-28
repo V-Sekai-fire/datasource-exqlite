@@ -1,0 +1,42 @@
+name: weft_fdb
+on:
+    push:
+        branches:
+            - "main"
+    pull_request:
+        branches:
+            - "*"
+jobs:
+    weft_fdb:
+        name: weft_fdb build and tests against FoundationDB 7.3
+        runs-on: ubuntu-24.04
+        env:
+            MIX_ENV: test
+            FDB_VERSION: "7.3.68"
+        steps:
+            - uses: actions/checkout@v6
+            - uses: erlef/setup-beam@v1
+              with:
+                  otp-version: "28"
+                  elixir-version: "1.20"
+            - name: Install FoundationDB (the server package starts a single-node database)
+              run: |
+                  base="https://github.com/apple/foundationdb/releases/download/${FDB_VERSION}"
+                  curl -fsSLO "${base}/foundationdb-clients_${FDB_VERSION}-1_amd64.deb"
+                  curl -fsSLO "${base}/foundationdb-server_${FDB_VERSION}-1_amd64.deb"
+                  sudo dpkg -i foundationdb-clients_*.deb foundationdb-server_*.deb
+                  sudo chmod 666 /etc/foundationdb/fdb.cluster
+                  for i in $(seq 1 60); do
+                      fdbcli --exec "status minimal" 2>&1 | grep -q "is available" && break
+                      sleep 1
+                  done
+                  fdbcli --exec "status minimal"
+            - run: mix deps.get --only test
+            - name: Run the whole suite, including the weft_fdb tests
+              env:
+                  WEFT_FDB: "1"
+                  EXQLITE_FORCE_BUILD: "1"
+                  FDB_INCLUDE: /usr/include
+                  FDB_LIB: /usr/lib
+                  WEFT_FDB_CLUSTER_FILE: /etc/foundationdb/fdb.cluster
+              run: mix test
