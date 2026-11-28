@@ -30,8 +30,13 @@ as the default. Two rules, both enforced by `Exqlite.Sqlite3.open/2`:
   normal locking and see other processes' commits.
 - One writer per database. A second writer is refused by the VFS's ownership fence.
 
-Status: work in progress. The test in `test/exqlite/weft_fdb_test.exs` needs a reachable FoundationDB cluster and
-has not been run by the author of this README yet. Licences and provenance of the vendored code are in
+Status: work in progress. Against a throwaway FoundationDB 7.3.68 on tmpfs, the 10 tests in
+`test/exqlite/weft_fdb_test.exs` pass (VFS registered and not the default, sqlite-vec and FTS5 built in, writer pragmas
+set and enforced, a later open takes the fence and the earlier writer is refused, read-only handles see later commits,
+8 owner processes on 8 databases from dirty schedulers). The rest of the suite (206 tests) passed in 9 of 10 runs; the
+one failure was upstream's timing test `exceeding timeout`, in a run made while the scratch FoundationDB server was
+running, and it did not reproduce in 8 further runs (pristine v0.41.0: 8 of 8 clean). Not tested: a multi-node
+cluster, long runs, performance against the plain-file build. Licences and provenance of the vendored code are in
 `THIRD_PARTY_NOTICES.md`. The code is offered under the licences stated there; this fork is not endorsed by the
 upstream Exqlite or sqlite-vec projects.
 
